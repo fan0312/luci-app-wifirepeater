@@ -1,0 +1,5 @@
+tests/.tmp/
+tests/.tmp-apply/
+tests/.tmp-apply.err
+*.swp
+*~
