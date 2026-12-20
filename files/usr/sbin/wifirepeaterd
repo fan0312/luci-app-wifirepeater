@@ -1,0 +1,241 @@
+#!/bin/sh
+# wifirepeaterd - WiFi repeater uplink failover daemon
+. /usr/share/wifirepeater/common.sh
+
+mkdir -p "$WIFIREPEATER_STATE_DIR" || exit 1
+
+# Avoid stomping on a live instance (e.g. during a manual start).
+if daemon_running; then
+	oldpid=$(cat "$WIFIREPEATER_PID_FILE" 2>/dev/null)
+	if [ "$oldpid" != "$$" ]; then
+		wf_log "already running as pid $oldpid; exiting"
+		exit 0
+	fi
+fi
+echo $$ > "$WIFIREPEATER_PID_FILE"
+
+wf_cleanup_exit() {
+	rm -f "$WIFIREPEATER_PID_FILE"
+}
+trap wf_cleanup_exit EXIT
+trap 'exit 0' TERM INT HUP
+
+load_state
+wf_log "starting (version $WIFIREPEATER_VERSION)"
+# Give wifi/netifd a moment to settle after boot or service restart.
+sleep 2
+
+while :; do
+	load_config
+
+	# ---- Disabled: remove generated wifi interfaces once ------------------
+	if [ "$CFG_ENABLED" != '1' ]; then
+		if [ "$ST_STATE" != 'disabled' ] || wireless_runtime_exists; then
+			teardown_runtime
+			ST_STATE=disabled
+			ST_NODE=''
+			ST_FAILS=0
+			ST_REASON=disabled
+			ST_ERROR=''
+			ST_APPLIED_KEY=''
+			save_state
+			wf_log "repeater disabled; generated wireless interfaces removed"
+		fi
+		sleep 2
+		continue
+	fi
+
+	# ---- Validate main configuration -------------------------------------
+	if ! validate_apply_config; then
+		if [ "$ST_STATE" != 'error' ] || [ "$ST_ERROR" != "$VALIDATION_ERROR" ]; then
+			wf_log "configuration error: $VALIDATION_ERROR"
+			teardown_runtime
+			ST_STATE=error
+			ST_ERROR=$VALIDATION_ERROR
+			ST_FAILS=0
+			ST_APPLIED_KEY=''
+			save_state
+		fi
+		sleep 5
+		continue
+	fi
+
+	# ---- Make sure the selected node is still enabled and valid ----------
+	if [ -z "$ST_NODE" ] || ! node_enabled "$ST_NODE" || ! node_is_valid "$ST_NODE"; then
+		next=$(choose_candidate "$(now_epoch)" "" 2>/dev/null) || next=''
+		if [ -z "$next" ] && first_valid_node >/dev/null 2>&1; then
+			# Every node is still cooling down after a failure.
+			sleep "$CFG_RETRY_WAIT"
+			failtime_clear_all
+			next=$(choose_candidate "$(now_epoch)" "" 2>/dev/null) || next=''
+		fi
+		if [ -z "$next" ]; then
+			if [ "$ST_STATE" != 'no_nodes' ] || wireless_runtime_exists; then
+				wf_log "no usable upstream nodes configured"
+				teardown_runtime
+				ST_NODE=''
+				ST_FAILS=0
+				ST_STATE=no_nodes
+				ST_ERROR=no_nodes
+				ST_APPLIED_KEY=''
+				save_state
+			fi
+			sleep "$CFG_RETRY_WAIT"
+			continue
+		fi
+		ST_NODE=$next
+		ST_FAILS=0
+		ST_STATE=connecting
+		ST_REASON=initial
+		ST_ERROR=''
+		ST_APPLIED_KEY=''
+		save_state
+		wf_log "selected upstream node $ST_NODE"
+	fi
+
+	# ---- Manual control commands from `wifirepeater` ---------------------
+	ctrl=$(take_control 2>/dev/null) || ctrl=''
+	if [ -n "$ctrl" ]; then
+		set -- $ctrl
+		cmd=${1:-}
+		arg=${2:-}
+		case "$cmd" in
+			switch)
+				if [ -n "$arg" ] && node_enabled "$arg" && node_is_valid "$arg"; then
+					if [ "$arg" != "$ST_NODE" ]; then
+						failtime_clear "$arg"
+						ST_LAST_SWITCH=$(now_epoch)
+					fi
+					ST_NODE=$arg
+					ST_FAILS=0
+					ST_STATE=connecting
+					ST_REASON=manual
+					ST_ERROR=''
+					ST_APPLIED_KEY=''
+					save_state
+					wf_log "manual switch requested: $arg"
+				else
+					wf_log "ignoring manual switch to invalid/disabled node: $arg"
+				fi
+				;;
+			retry)
+				failtime_clear_all
+				next=$(choose_candidate "$(now_epoch)" "" 2>/dev/null) || next=''
+				if [ -n "$next" ]; then
+					ST_NODE=$next
+					ST_LAST_SWITCH=$(now_epoch)
+				fi
+				ST_FAILS=0
+				ST_STATE=connecting
+				ST_REASON=retry
+				ST_ERROR=''
+				ST_APPLIED_KEY=''
+				save_state
+				wf_log "manual retry requested"
+				;;
+			restart)
+				ST_FAILS=0
+				ST_STATE=connecting
+				ST_REASON=restart
+				ST_ERROR=''
+				ST_APPLIED_KEY=''
+				save_state
+				wf_log "manual restart requested"
+				;;
+			*)
+				wf_log "ignoring unknown control command: $cmd"
+				;;
+		esac
+	fi
+
+	# ---- Apply/write our wireless configuration when needed --------------
+	desired_key=$(runtime_key_for "$ST_NODE")
+	runtime_present=0
+	uci -q get "wireless.$WIFIREPEATER_STA_SECTION" >/dev/null 2>&1 && runtime_present=1
+	if [ "$desired_key" != "$ST_APPLIED_KEY" ] || [ "$runtime_present" != '1' ]; then
+		wf_log "applying upstream node $ST_NODE to radio $CFG_RADIO"
+		if ! apply_runtime "$ST_NODE"; then
+			ST_STATE=error
+			ST_ERROR=apply_failed
+			ST_APPLIED_KEY=''
+			save_state
+			wf_log "failed to apply wireless configuration"
+			sleep 5
+			continue
+		fi
+		ST_APPLIED_KEY=$desired_key
+		ST_STATE=connecting
+		ST_FAILS=0
+		ST_ERROR=''
+		save_state
+		sleep "$CFG_SETTLE_DELAY"
+		continue
+	fi
+
+	# ---- Probe the current uplink ----------------------------------------
+	if probe_current; then
+		if [ "$ST_STATE" != 'connected' ]; then
+			wf_log "upstream node $ST_NODE is online"
+		fi
+		ST_STATE=connected
+		ST_FAILS=0
+		ST_LAST_PROBE=$(now_epoch)
+		ST_ERROR=''
+		failtime_clear "$ST_NODE"
+		save_state
+		sleep "$CFG_CHECK_INTERVAL"
+		continue
+	fi
+
+	now=$(now_epoch)
+	ST_LAST_PROBE=$now
+	ST_FAILS=$((ST_FAILS + 1))
+	if [ "$ST_FAILS" -lt "$CFG_FAILURE_THRESHOLD" ]; then
+		[ "$ST_STATE" = 'connected' ] && ST_STATE=degraded
+		ST_ERROR=probe_failed
+		save_state
+		wf_log "probe failed for $ST_NODE ($ST_FAILS/$CFG_FAILURE_THRESHOLD)"
+		sleep "$CFG_CHECK_INTERVAL"
+		continue
+	fi
+
+	# ---- Threshold reached: mark failed and switch to next candidate -----
+	wf_log "upstream node $ST_NODE failed $ST_FAILS consecutive probes; switching"
+	failtime_set "$ST_NODE" "$now"
+	old=$ST_NODE
+	next=$(choose_candidate "$now" "$old" 2>/dev/null) || next=''
+	if [ -n "$next" ]; then
+		ST_NODE=$next
+		ST_FAILS=0
+		ST_STATE=connecting
+		ST_REASON=node_offline
+		ST_LAST_SWITCH=$now
+		ST_ERROR=''
+		ST_APPLIED_KEY=''
+		save_state
+		wf_log "switching upstream from $old to $next"
+		continue
+	fi
+
+	# All valid nodes are in cooldown (or there is only the failed node).
+	# Wait out the cooldown, then start again from the highest priority node.
+	ST_NODE=''
+	ST_FAILS=0
+	ST_STATE=waiting
+	ST_ERROR=all_nodes_offline
+	ST_REASON=node_offline
+	ST_APPLIED_KEY=''
+	save_state
+	wf_log "no backup node available; retrying after $CFG_RETRY_WAIT seconds"
+	sleep "$CFG_RETRY_WAIT"
+	failtime_clear_all
+	next=$(choose_candidate "$(now_epoch)" "" 2>/dev/null) || next=''
+	if [ -n "$next" ]; then
+		ST_NODE=$next
+		ST_STATE=connecting
+		ST_REASON=node_offline
+		ST_ERROR=''
+		save_state
+	fi
+	sleep 1
+done
