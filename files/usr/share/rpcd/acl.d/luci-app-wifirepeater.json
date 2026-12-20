@@ -1,0 +1,21 @@
+{
+	"luci-app-wifirepeater": {
+		"description": "Grant access to the WiFi Repeater UCI config and status CLI",
+		"read": {
+			"uci": [ "wifirepeater", "wireless" ],
+			"ubus": { "file": [ "exec" ] },
+			"file": {
+				"/usr/sbin/wifirepeater": [ "exec" ],
+				"/usr/sbin/wifirepeater *": [ "exec" ]
+			}
+		},
+		"write": {
+			"uci": [ "wifirepeater" ],
+			"ubus": { "file": [ "exec" ] },
+			"file": {
+				"/usr/sbin/wifirepeater": [ "exec" ],
+				"/usr/sbin/wifirepeater *": [ "exec" ]
+			}
+		}
+	}
+}
