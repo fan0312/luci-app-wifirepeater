@@ -1,0 +1,10 @@
+{
+	"admin/network/wifirepeater": {
+		"title": "WiFi 中继",
+		"order": 55,
+		"action": {
+			"type": "view",
+			"path": "wifirepeater/overview_v164"
+		}
+	}
+}
