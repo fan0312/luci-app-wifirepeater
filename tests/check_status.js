@@ -1,0 +1,37 @@
+'use strict';
+// Validate the status JSON written by tests/test_core.sh.
+const fs = require('fs');
+const assert = require('assert');
+const st = JSON.parse(fs.readFileSync('tests/.tmp/status.json', 'utf8'));
+
+assert.strictEqual(st.ok, true);
+assert.strictEqual(st.version, '1.8.0');
+assert.strictEqual(st.running, true);
+assert.strictEqual(st.enabled, true);
+assert.strictEqual(st.state, 'connected');
+assert.strictEqual(st.current_node, 'node_high');
+assert.strictEqual(st.current_name, 'High');
+assert.strictEqual(st.current_ssid, 'HighNet');
+assert.strictEqual(st.sta_ifname, 'wlan0');
+assert.strictEqual(st.signal, -47);
+assert.strictEqual(st.fails, 0);
+assert.strictEqual(st.failure_threshold, 3);
+assert.strictEqual(st.check_interval, 10);
+assert.strictEqual(st.last_probe, 1700000000);
+assert.strictEqual(st.last_switch, 1699999999);
+assert.strictEqual(st.reason, 'node_offline');
+assert.strictEqual(Object.prototype.hasOwnProperty.call(st, 'ap_enabled'), false);
+assert.strictEqual(Object.prototype.hasOwnProperty.call(st, 'ap_ssid'), false);
+assert.strictEqual(Object.prototype.hasOwnProperty.call(st, 'ap_network'), false);
+assert.strictEqual(st.nodes.length, 4);
+const high = st.nodes.find(n => n.section === 'node_high');
+assert.ok(high);
+assert.strictEqual(high.active, true);
+assert.strictEqual(high.enabled, true);
+assert.strictEqual(high.priority, 5);
+assert.strictEqual(high.cooldown, 0);
+const disabled = st.nodes.find(n => n.section === 'node_disabled');
+assert.ok(disabled);
+assert.strictEqual(disabled.enabled, false);
+assert.strictEqual(disabled.active, false);
+console.log('status JSON checks OK');
