@@ -1,0 +1,65 @@
+#!/bin/sh
+# CLI for the WiFi repeater failover daemon.
+. /usr/share/wifirepeater/common.sh
+
+usage() {
+	cat <<'EOF'
+Usage: wifirepeater <command> [args]
+
+  status          Print daemon and uplink state as JSON.
+  scan <radio>    Scan nearby WiFi using the given wifi-device section (JSON).
+  switch <node>   Ask the daemon to switch to an enabled UCI node section.
+  retry           Clear failure cooldowns and retry from the highest priority node.
+  restart         Re-apply the current node's wireless configuration.
+  cleanup         Remove generated wireless/network/firewall configuration.
+EOF
+}
+
+cmd=${1:-status}
+case "$cmd" in
+	status)
+		print_status_json
+		;;
+	scan)
+		[ $# -ge 2 ] || { usage >&2; exit 1; }
+		scan_wifi_json "$2"
+		;;
+	switch)
+		[ $# -ge 2 ] || { usage >&2; exit 1; }
+		node="$2"
+		if ! valid_node_ref "$node" || ! uci -q get "wifirepeater.$node" >/dev/null 2>&1; then
+			echo "unknown node section: $node" >&2
+			exit 1
+		fi
+		if ! node_enabled "$node" || ! node_is_valid "$node"; then
+			echo "node is disabled or invalid: $node" >&2
+			exit 1
+		fi
+		daemon_running || { echo "wifirepeaterd is not running" >&2; exit 1; }
+		write_control switch "$node" || exit 1
+		;;
+	retry|restart)
+		daemon_running || { echo "wifirepeaterd is not running" >&2; exit 1; }
+		write_control "$cmd" || exit 1
+		;;
+	cleanup)
+		# Disable the plugin first so a running daemon does not re-create
+		# the interfaces immediately after this cleanup.
+		uci -q set wifirepeater.main.enabled=0
+		uci -q commit wifirepeater
+		load_state
+		cleanup_all
+		ST_STATE=disabled
+		ST_NODE=''
+		ST_APPLIED_KEY=''
+		save_state
+		echo 'generated WiFi repeater configuration removed'
+		;;
+	help|-h|--help)
+		usage
+		;;
+	*)
+		usage >&2
+		exit 1
+		;;
+esac
