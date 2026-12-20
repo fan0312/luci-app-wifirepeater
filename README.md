@@ -1,7 +1,6 @@
 # luci-app-wifirepeater
 
-OpenWrt / LuCI 的 **WiFi 中继（NAT 路由模式）** 插件：选择一张无线网卡作为**上游 STA**，配置多个上游节点；当前节点离线时按优先级自动切换。**AP、信道等无线设置全部由 OpenWrt 自带的“网络 → 无线”管理，本插件不创建也不修改 AP。**
-
+OpenWrt / LuCI 的 **WiFi 中继（NAT 路由模式）** 插件：选择一张无线网卡作为**上游 STA**，配置多个上游节点；当前节点离线时按优先级自动切换。**AP、
 - 包名：`wifirepeater`（后台）、`luci-app-wifirepeater`（LuCI 页面）
 - LuCI 菜单位置：**网络 → WiFi 中继**
 - 版本：1.8.0
