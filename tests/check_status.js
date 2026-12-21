@@ -5,7 +5,7 @@ const assert = require('assert');
 const st = JSON.parse(fs.readFileSync('tests/.tmp/status.json', 'utf8'));
 
 assert.strictEqual(st.ok, true);
-assert.strictEqual(st.version, '1.8.0');
+assert.strictEqual(st.version, '1.9.2');
 assert.strictEqual(st.running, true);
 assert.strictEqual(st.enabled, true);
 assert.strictEqual(st.state, 'connected');
@@ -25,6 +25,7 @@ assert.strictEqual(Object.prototype.hasOwnProperty.call(st, 'ap_ssid'), false);
 assert.strictEqual(Object.prototype.hasOwnProperty.call(st, 'ap_network'), false);
 assert.strictEqual(st.nodes.length, 4);
 const high = st.nodes.find(n => n.section === 'node_high');
+assert.strictEqual(high.id, 'node_high');
 assert.ok(high);
 assert.strictEqual(high.active, true);
 assert.strictEqual(high.enabled, true);
