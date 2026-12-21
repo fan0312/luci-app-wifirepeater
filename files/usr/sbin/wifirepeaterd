@@ -101,6 +101,7 @@ while :; do
 		arg=${2:-}
 		case "$cmd" in
 			switch)
+				arg=$(node_canonical_ref "$arg" 2>/dev/null) || arg=''
 				if [ -n "$arg" ] && node_enabled "$arg" && node_is_valid "$arg"; then
 					if [ "$arg" != "$ST_NODE" ]; then
 						failtime_clear "$arg"
