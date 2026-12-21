@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=wifirepeater
-PKG_VERSION:=1.8.0
+PKG_VERSION:=1.9.2
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKG_LICENSE_FILES:=LICENSE
@@ -69,7 +69,7 @@ define Package/luci-app-wifirepeater/install
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/wifirepeater
 	$(INSTALL_DATA) ./files/usr/share/luci/menu.d/luci-app-wifirepeater.json $(1)/usr/share/luci/menu.d/
 	$(INSTALL_DATA) ./files/usr/share/rpcd/acl.d/luci-app-wifirepeater.json $(1)/usr/share/rpcd/acl.d/
-	$(INSTALL_DATA) ./files/www/luci-static/resources/view/wifirepeater/overview_v164.js $(1)/www/luci-static/resources/view/wifirepeater/overview_v164.js
+	$(INSTALL_DATA) ./files/www/luci-static/resources/view/wifirepeater/overview_v167.js $(1)/www/luci-static/resources/view/wifirepeater/overview_v167.js
 endef
 
 define Build/Prepare
