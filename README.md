@@ -3,7 +3,7 @@
 OpenWrt / LuCI 的 **WiFi 中继（NAT 路由模式）** 插件：选择一张无线网卡作为**上游 STA**，配置多个上游节点；当前节点离线时按优先级自动切换。
 - 包名：`wifirepeater`（后台）、`luci-app-wifirepeater`（LuCI 页面）
 - LuCI 菜单位置：**网络 → WiFi 中继**
-- 版本：1.8.0
+- 版本：1.9.2
 - 目标：OpenWrt 23.05+ / 24.10 Snapshot，使用 `netifd`、`wifi-scripts`（mac80211）和 `wpad/wpa_supplicant`
 - 授权：MIT
 
@@ -24,7 +24,8 @@ OpenWrt / LuCI 的 **WiFi 中继（NAT 路由模式）** 插件：选择一张�
 - 上游节点支持 WPA2/WPA3 个人版、开放网络、OWE、隐藏 SSID、可选 BSSID 锁定
 - 同一张双频网卡可在节点间混用 2.4G 与 5G：插件通过该 radio 的 `scan_list` 让 STA 扫描/连接所有支持的频率，扫描按钮会跨频段收集结果
 - 节点编辑窗口中“名称”后带“扫描”按钮：调用所选网卡扫描附近 WiFi，点击扫描结果可直接填入 SSID、加密方式和 BSSID
-- 上游节点固定使用横向表格样式（启用、优先级、名称、SSID、加密、密码、BSSID、隐藏、操作）；窗口较窄时保持列布局并允许表格横向滚动
+- 上游节点列表固定显示“启用、优先级、名称、上游 SSID、切换、操作”，加密方式/密码/BSSID/隐藏 SSID 只在节点编辑窗口中设置；窗口较窄时保持列布局并允许表格横向滚动
+- 节点行带“切换”按钮，可手动指定当前上游节点（当前节点显示“当前”并禁用）；后台调用 `wifirepeater switch <节点>`，立即重配 STA 并触发切换
 - LuCI 状态区采用类似 OpenWrt 系统信息的简洁行式信息表：当前状态、当前上游、中继网卡、STA 接口、信号强度、连续失败、探活方式、上次探活、上次切换；不使用卡片
 - 后台状态 JSON、命令行手动切换/重试/清理
 
@@ -198,7 +199,7 @@ sh tests/test_core.sh          # 配置解析、节点排序、冷却、候选�
 sh tests/test_apply.sh         # 验证 STA/网络/防火墙配置、AP 不被改动、网卡选择和清理
 sh tests/test_scan.sh          # 验证扫描接口的 ifname 解析、结果透传和错误返回
 node tests/check_status.js     # 解析并断言 status JSON（需先运行 test_core.sh）
-node --check files/www/luci-static/resources/view/wifirepeater/overview_v164.js
+node --check files/www/luci-static/resources/view/wifirepeater/overview_v167.js
 ```
 
 `tests/test_core.sh` 会输出状态 JSON 和断言结果；失败数以 `# pass=.. fail=..` 行/退出码为准。
@@ -215,7 +216,7 @@ files/
   usr/share/wifirepeater/common.sh
   usr/share/luci/menu.d/luci-app-wifirepeater.json
   usr/share/rpcd/acl.d/luci-app-wifirepeater.json
-  www/luci-static/resources/view/wifirepeater/overview_v164.js
+  www/luci-static/resources/view/wifirepeater/overview_v167.js
 tests/
   test_core.sh
   test_apply.sh
