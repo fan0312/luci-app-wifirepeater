@@ -91,6 +91,9 @@ check "$CFG_FAILURE_THRESHOLD" "3" "load failure threshold"
 valid_node_ref '@node[0]' && ok "anonymous LuCI node section reference accepted" || not_ok "anonymous LuCI node section reference accepted"
 valid_node_ref 'node_high' && ok "named node section reference accepted" || not_ok "named node section reference accepted"
 valid_node_ref '@node[x]' && not_ok "malformed anonymous node reference rejected" || ok "malformed anonymous node reference rejected"
+check "$(node_internal_id node_high)" "node_high" "named node internal id is its own id"
+check "$(node_canonical_ref node_high)" "node_high" "canonical node reference keeps named nodes"
+if node_canonical_ref node_missing >/dev/null 2>&1; then not_ok "unknown canonical node rejected"; else ok "unknown canonical node rejected"; fi
 
 node_is_valid node_high && ok "valid psk2 node" || not_ok "valid psk2 node"
 node_is_valid node_low && ok "valid open node" || not_ok "valid open node"
