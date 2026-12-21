@@ -5,7 +5,7 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-WIFIREPEATER_VERSION='1.8.0'
+WIFIREPEATER_VERSION='1.9.2'
 WIFIREPEATER_STATE_DIR=/var/run/wifirepeater
 WIFIREPEATER_STATE_FILE="$WIFIREPEATER_STATE_DIR/state"
 WIFIREPEATER_FAIL_FILE="$WIFIREPEATER_STATE_DIR/failtimes"
@@ -89,6 +89,30 @@ node_get() {
 node_sections() {
 	uci -q show wifirepeater 2>/dev/null |
 		sed -n 's/^wifirepeater\.\([^.]*\)=node$/\1/p'
+}
+
+# LuCI's GridSection row ids (cfgXXXXXX) are aliases for anonymous UCI
+# sections. Return the underlying internal UCI id for a node reference.
+node_internal_id() {
+	local s="$1" id
+	id=$(uci -q show "wifirepeater.$s" 2>/dev/null |
+		sed -n '1s/^wifirepeater\.\([^=]*\)=node$/\1/p')
+	[ -n "$id" ] || id="$s"
+	printf '%s\n' "$id"
+}
+
+# Map a LuCI cfgXXXXXX alias or a canonical node section back to the
+# @node[N] / named section used by node_sections() and the daemon.
+node_canonical_ref() {
+	local wanted="$1" s id
+	for s in $(node_sections); do
+		id=$(node_internal_id "$s")
+		if [ "$id" = "$wanted" ] || [ "$s" = "$wanted" ]; then
+			printf '%s\n' "$s"
+			return 0
+		fi
+	done
+	return 1
 }
 
 node_enabled() {
@@ -753,7 +777,7 @@ runtime_key_for() {
 print_status_json() {
 	local running=false state='stopped' cur='' cur_name='' cur_ssid='' radio
 	local ifn='' link='' sig='' fails=0 last_probe=0 last_switch=0 reason='' err=''
-	local now s first=1 enabled_bool active_bool cooldown last_fail
+	local now s node_id first=1 enabled_bool active_bool cooldown last_fail
 	load_state
 	load_config
 	now=$(now_epoch)
@@ -792,13 +816,14 @@ print_status_json() {
 	for s in $(node_sections); do
 		[ "$first" = '1' ] || printf ','
 		first=0
+		node_id=$(node_internal_id "$s")
 		[ "$(node_get "$s" enabled)" = '0' ] && enabled_bool=false || enabled_bool=true
 		active_bool=false
 		[ "$running" = true ] && [ "$s" = "$cur" ] && active_bool=true
 		cooldown=$(cooldown_remaining "$s" "$now")
 		last_fail=$(failtime_get "$s")
-		printf '{"section":"%s","name":"%s","ssid":"%s","priority":%s,"enabled":%s,"active":%s,"cooldown":%s,"last_failure":%s}' \
-			"$(json_escape "$s")" "$(json_escape "$(node_name "$s")")" "$(json_escape "$(node_ssid "$s")")" \
+		printf '{"section":"%s","id":"%s","name":"%s","ssid":"%s","priority":%s,"enabled":%s,"active":%s,"cooldown":%s,"last_failure":%s}' \
+			"$(json_escape "$s")" "$(json_escape "$node_id")" "$(json_escape "$(node_name "$s")")" "$(json_escape "$(node_ssid "$s")")" \
 			"$(num_default "$(node_get "$s" priority)" 100)" "$enabled_bool" "$active_bool" "$cooldown" "$last_fail"
 	done
 	printf ']}\n'
