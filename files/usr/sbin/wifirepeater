@@ -35,6 +35,10 @@ case "$cmd" in
 			echo "node is disabled or invalid: $node" >&2
 			exit 1
 		fi
+		node=$(node_canonical_ref "$node") || {
+			echo "unknown node section: $node" >&2
+			exit 1
+		}
 		daemon_running || { echo "wifirepeaterd is not running" >&2; exit 1; }
 		write_control switch "$node" || exit 1
 		;;
