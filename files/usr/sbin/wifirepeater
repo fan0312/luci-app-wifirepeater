@@ -8,6 +8,7 @@ Usage: wifirepeater <command> [args]
 
   status          Print daemon and uplink state as JSON.
   scan <radio>    Scan nearby WiFi using the given wifi-device section (JSON).
+  leds            List available system LEDs by sysfs name (one per line).
   switch <node>   Ask the daemon to switch to an enabled UCI node section.
   retry           Clear failure cooldowns and retry from the highest priority node.
   restart         Re-apply the current node's wireless configuration.
@@ -23,6 +24,13 @@ case "$cmd" in
 	scan)
 		[ $# -ge 2 ] || { usage >&2; exit 1; }
 		scan_wifi_json "$2"
+		;;
+	leds)
+		for d in "$WIFIREPEATER_LED_DIR"/*; do
+			[ -d "$d" ] || continue
+			name=${d##*/}
+			status_led_valid_name "$name" && printf '%s\n' "$name"
+		done
 		;;
 	switch)
 		[ $# -ge 2 ] || { usage >&2; exit 1; }
