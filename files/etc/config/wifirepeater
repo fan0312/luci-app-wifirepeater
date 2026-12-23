@@ -1,6 +1,7 @@
 config wifirepeater 'main'
 	option enabled '0'
 	option radio ''
+	option status_led ''
 	option check_interval '10'
 	option failure_threshold '3'
 	option probe_mode 'gateway'
