@@ -15,6 +15,7 @@ fi
 echo $$ > "$WIFIREPEATER_PID_FILE"
 
 wf_cleanup_exit() {
+	status_led_restore
 	rm -f "$WIFIREPEATER_PID_FILE"
 }
 trap wf_cleanup_exit EXIT
