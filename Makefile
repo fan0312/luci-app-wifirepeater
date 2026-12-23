@@ -6,11 +6,10 @@ PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKG_LICENSE_FILES:=LICENSE
 PKG_MAINTAINER:=WiFi Repeater contributors
-PKGARCH:=all
-
 include $(INCLUDE_DIR)/package.mk
 
 define Package/wifirepeater
+  PKGARCH:=all
   SECTION:=net
   CATEGORY:=Network
   SUBMENU:=Wireless
@@ -50,6 +49,7 @@ exit 0
 endef
 
 define Package/luci-app-wifirepeater
+  PKGARCH:=all
   SECTION:=luci
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
