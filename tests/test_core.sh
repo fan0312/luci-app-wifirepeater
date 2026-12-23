@@ -1,4 +1,4 @@
-#!/bin/sh
+﻿#!/bin/sh
 # POSIX shell tests for the pure logic in common.sh.
 # Run from the project root with: busybox sh tests/test_core.sh
 set -u
@@ -137,6 +137,27 @@ CFG_RADIO=radio1
 k3=$(runtime_key_for node_high)
 [ "$k1" != "$k3" ] && ok "runtime key changes with selected WiFi adapter" || not_ok "runtime key changes with selected WiFi adapter"
 CFG_RADIO=radio0
+
+# ---- optional status LED ----------------------------------------------
+WIFIREPEATER_LED_DIR="$TMP/leds"
+WIFIREPEATER_LED_FILE="$WIFIREPEATER_STATE_DIR/led"
+mkdir -p "$WIFIREPEATER_LED_DIR/testled"
+printf '0\n' > "$WIFIREPEATER_LED_DIR/testled/brightness"
+printf '1\n' > "$WIFIREPEATER_LED_DIR/testled/max_brightness"
+printf 'none default [timer]\n' > "$WIFIREPEATER_LED_DIR/testled/trigger"
+CFG_ENABLED=1
+CFG_STATUS_LED=testled
+status_led_sync connected
+check "$(cat "$WIFIREPEATER_LED_DIR/testled/brightness")" "1" "status LED lights when connected"
+check "$(cat "$WIFIREPEATER_LED_DIR/testled/trigger")" "none" "status LED trigger is taken over"
+[ -f "$WIFIREPEATER_LED_FILE" ] && ok "status LED original state is saved" || not_ok "status LED original state is saved"
+status_led_sync connecting
+check "$(cat "$WIFIREPEATER_LED_DIR/testled/brightness")" "0" "status LED turns off while not connected"
+CFG_STATUS_LED=''
+status_led_sync connecting
+check "$(cat "$WIFIREPEATER_LED_DIR/testled/trigger")" "timer" "status LED original trigger is restored"
+check "$(cat "$WIFIREPEATER_LED_DIR/testled/brightness")" "0" "status LED original brightness is restored"
+[ -f "$WIFIREPEATER_LED_FILE" ] && not_ok "status LED marker is removed after restore" || ok "status LED marker is removed after restore"
 
 # ---- JSON status ------------------------------------------------------
 iw() {
