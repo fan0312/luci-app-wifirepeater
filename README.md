@@ -101,6 +101,7 @@ make package/luci-app-wifirepeater/compile V=s
 - OpenWrt 24.10 SDK → `.ipk`（opkg）
 - OpenWrt 25.12 SDK → `.apk`（apk）
 - 每个目标生成 `wifirepeater` 和 `luci-app-wifirepeater` 两个包
+- 两个包都是纯脚本包，声明 `PKGARCH:=all`（.ipk 的 `Architecture: all` / .apk 的 `noarch`），可跨 CPU 架构安装
 - Release 资产按目标前缀命名（如 `openwrt-24.10-ipk-...`、`openwrt-25.12-apk-...`），并附带 `SHA256SUMS`
 
 手动运行：Actions → **Build and release OpenWrt packages** → **Run workflow**，填写 `release_tag`（如 `v1.10.4`）即可创建/更新对应 Release；留空则只构建 artifact。发布新版本时推送 `v*` 标签也会自动执行。
