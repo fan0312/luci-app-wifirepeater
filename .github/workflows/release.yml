@@ -1,0 +1,112 @@
+name: Build and release OpenWrt packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to create/update (e.g. v1.10.4); leave empty to build artifacts only'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: openwrt-24.10-ipk
+            arch: x86_64-openwrt-24.10
+            package_format: ipk
+          - name: openwrt-25.12-apk
+            arch: x86_64-openwrt-25.12
+            package_format: apk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build packages with OpenWrt SDK
+        uses: openwrt/gh-action-sdk@v11
+        env:
+          ARCH: ${{ matrix.arch }}
+          FEEDNAME: wifirepeater
+          PACKAGES: wifirepeater luci-app-wifirepeater
+          BUILD_LOG: 1
+          V: s
+
+      - name: Collect packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          mapfile -t files < <(find bin/packages -type f -name "*.${{ matrix.package_format }}" | sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No ${{ matrix.package_format }} packages were produced" >&2
+            find bin -maxdepth 6 -type f | head -100 >&2 || true
+            exit 1
+          fi
+          for f in "${files[@]}"; do
+            cp "$f" "out/${{ matrix.name }}-$(basename "$f")"
+          done
+          ls -l out
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          find . -type f \( -name '*.ipk' -o -name '*.apk' \) -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Set release tag
+        id: tag
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ inputs.release_tag }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.tag.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            dist/**/*.ipk
+            dist/**/*.apk
+            dist/SHA256SUMS
+          fail_on_unmatched_files: true
+          token: ${{ secrets.GITHUB_TOKEN }}
