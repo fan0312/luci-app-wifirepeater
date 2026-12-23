@@ -5,13 +5,15 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-WIFIREPEATER_VERSION='1.9.2'
+WIFIREPEATER_VERSION='1.10.4'
 WIFIREPEATER_STATE_DIR=/var/run/wifirepeater
 WIFIREPEATER_STATE_FILE="$WIFIREPEATER_STATE_DIR/state"
 WIFIREPEATER_FAIL_FILE="$WIFIREPEATER_STATE_DIR/failtimes"
 WIFIREPEATER_CONTROL_FILE="$WIFIREPEATER_STATE_DIR/control"
 WIFIREPEATER_PID_FILE="$WIFIREPEATER_STATE_DIR/wifirepeaterd.pid"
 WIFIREPEATER_SCANLIST_FILE=/etc/wifirepeater.orig_scan_list
+WIFIREPEATER_LED_FILE="$WIFIREPEATER_STATE_DIR/led"
+WIFIREPEATER_LED_DIR="${WIFIREPEATER_LED_DIR:-/sys/class/leds}"
 WIFIREPEATER_UPLINK_NET=wifirepeater_wan
 WIFIREPEATER_STA_SECTION=wifirepeater_sta
 # Kept only so a legacy AP interface created by version 1.0.0 can be removed.
@@ -258,6 +260,7 @@ load_config() {
 	CFG_ENABLED=$(u_get main.enabled)
 	[ "$CFG_ENABLED" = '1' ] || CFG_ENABLED=0
 	CFG_RADIO=$(u_get main.radio)
+	CFG_STATUS_LED=$(u_get main.status_led)
 
 	CFG_CHECK_INTERVAL=$(clamp_uint "$(u_get main.check_interval)" 3 300)
 	CFG_FAILURE_THRESHOLD=$(clamp_uint "$(u_get main.failure_threshold)" 1 20)
@@ -302,6 +305,94 @@ load_state() {
 	fi
 }
 
+# ---- Optional status LED ------------------------------------------------
+
+status_led_valid_name() {
+	local name="$1"
+	case "$name" in
+		''|.|..|*/*) return 1 ;;
+	esac
+	case "$name" in
+		*[!A-Za-z0-9._:-]*) return 1 ;;
+	esac
+	return 0
+}
+
+status_led_read_trigger() {
+	local file="$1/trigger"
+	[ -r "$file" ] || return 1
+	sed -n 's/.*\[\([^]]*\)\].*/\1/p' "$file" 2>/dev/null | head -n 1
+}
+
+# Restore the LED trigger/brightness that existed before the plugin took over.
+status_led_restore() {
+	local file="$WIFIREPEATER_LED_FILE" name trigger brightness dir
+	[ -f "$file" ] || return 0
+	name=$(sed -n '1p' "$file" 2>/dev/null)
+	trigger=$(sed -n '2p' "$file" 2>/dev/null)
+	brightness=$(sed -n '3p' "$file" 2>/dev/null)
+	rm -f "$file"
+	status_led_valid_name "$name" || return 0
+	dir="$WIFIREPEATER_LED_DIR/$name"
+	if [ -d "$dir" ]; then
+		if [ -n "$trigger" ] && [ -w "$dir/trigger" ]; then
+			printf '%s\n' "$trigger" > "$dir/trigger" 2>/dev/null || true
+		fi
+		if [ -n "$brightness" ] && [ -w "$dir/brightness" ]; then
+			printf '%s\n' "$brightness" > "$dir/brightness" 2>/dev/null || true
+		fi
+		# Re-apply OpenWrt's LED configuration so netdev device/mode and
+		# other trigger-specific attributes are restored exactly.
+		if [ -x /etc/init.d/led ]; then
+			/etc/init.d/led start >/dev/null 2>&1 || true
+		fi
+	fi
+	return 0
+}
+
+# Keep the selected system LED lit only while the uplink state is connected.
+# The LED is taken over while the plugin is enabled and restored on disable,
+# cleanup, or when the selected LED is changed.
+status_led_sync() {
+	local state="${1:-}" name dir trigger brightness max target current
+	name="${CFG_STATUS_LED:-}"
+	if [ "${CFG_ENABLED:-0}" != '1' ] || [ -z "$name" ] ||
+		! status_led_valid_name "$name" || [ ! -d "$WIFIREPEATER_LED_DIR/$name" ]; then
+		status_led_restore
+		return 0
+	fi
+
+	if [ -f "$WIFIREPEATER_LED_FILE" ] &&
+		[ "$(sed -n '1p' "$WIFIREPEATER_LED_FILE" 2>/dev/null)" != "$name" ]; then
+		status_led_restore
+	fi
+
+	dir="$WIFIREPEATER_LED_DIR/$name"
+	if [ ! -f "$WIFIREPEATER_LED_FILE" ]; then
+		trigger=$(status_led_read_trigger "$dir")
+		brightness=$(cat "$dir/brightness" 2>/dev/null)
+		[ -n "$brightness" ] || brightness=0
+		printf '%s\n%s\n%s\n' "$name" "$trigger" "$brightness" > "$WIFIREPEATER_LED_FILE" || return 1
+	fi
+
+	current=$(status_led_read_trigger "$dir")
+	if [ "$current" != 'none' ]; then
+		printf 'none\n' > "$dir/trigger" 2>/dev/null || return 1
+	fi
+
+	if [ "$state" = 'connected' ]; then
+		max=$(cat "$dir/max_brightness" 2>/dev/null)
+		case "$max" in ''|*[!0-9]*) max=1 ;; esac
+		[ "$max" -gt 0 ] 2>/dev/null || max=1
+		target=$max
+	else
+		target=0
+	fi
+	current=$(cat "$dir/brightness" 2>/dev/null)
+	[ "$current" = "$target" ] || printf '%s\n' "$target" > "$dir/brightness" 2>/dev/null || true
+	return 0
+}
+
 save_state() {
 	local tmp="$WIFIREPEATER_STATE_FILE.tmp.$$"
 	mkdir -p "$WIFIREPEATER_STATE_DIR"
@@ -315,6 +406,7 @@ save_state() {
 		printf 'ST_ERROR=%s\n' "$ST_ERROR"
 		printf 'ST_APPLIED_KEY=%s\n' "$ST_APPLIED_KEY"
 	} > "$tmp" && mv "$tmp" "$WIFIREPEATER_STATE_FILE"
+	status_led_sync "$ST_STATE"
 }
 
 daemon_running() {
@@ -511,6 +603,7 @@ teardown_runtime() {
 
 # Remove all artifacts from /etc/config/{wireless,network,firewall} as well.
 cleanup_all() {
+	status_led_restore
 	teardown_runtime
 	if uci -q get network.$WIFIREPEATER_UPLINK_NET >/dev/null 2>&1; then
 		uci -q delete network.$WIFIREPEATER_UPLINK_NET
@@ -542,7 +635,7 @@ cleanup_all() {
 	fi
 	failtime_clear_all
 	rm -f "$WIFIREPEATER_STATE_FILE" "$WIFIREPEATER_CONTROL_FILE" \
-		/etc/wifirepeater.orig_channel "$WIFIREPEATER_SCANLIST_FILE"
+		/etc/wifirepeater.orig_channel "$WIFIREPEATER_SCANLIST_FILE" "$WIFIREPEATER_LED_FILE"
 }
 
 # ---- Runtime status / probing ------------------------------------------
