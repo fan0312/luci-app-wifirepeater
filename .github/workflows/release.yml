@@ -41,7 +41,8 @@ jobs:
           ARCH: ${{ matrix.arch }}
           FEEDNAME: wifirepeater
           FEED_DIR: ${{ github.workspace }}/..
-          PACKAGES: wifirepeater luci-app-wifirepeater
+          # Both binary packages come from this single source directory.
+          PACKAGES: luci-app-wifirepeater
           BUILD_LOG: 1
           V: s
 
