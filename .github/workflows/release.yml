@@ -51,9 +51,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          mapfile -t files < <(find bin/packages -type f -name "*.${{ matrix.package_format }}" | sort)
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "No ${{ matrix.package_format }} packages were produced" >&2
+          mapfile -t files < <(find bin/packages -type f \( -name "wifirepeater*.${{ matrix.package_format }}" -o -name "luci-app-wifirepeater*.${{ matrix.package_format }}" \) | sort)
+          if [ "${#files[@]}" -ne 2 ]; then
+            echo "Expected 2 project ${{ matrix.package_format }} packages, found ${#files[@]}" >&2
             find bin -maxdepth 6 -type f | head -100 >&2 || true
             exit 1
           fi
