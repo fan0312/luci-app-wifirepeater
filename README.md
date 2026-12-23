@@ -94,6 +94,17 @@ make package/luci-app-wifirepeater/compile V=s
 
 把生成的 ipk/apk 安装到设备（或把两个包编进固件）即可。主包 `postinst` 会执行 `/etc/init.d/wifirepeater enable` 并启动守护进程；默认配置 `enabled=0`，不会立即改动无线。
 
+### GitHub Releases 自动构建
+
+`.github/workflows/release.yml` 会在推送 `v*` 标签或手动运行 workflow 时构建并发布：
+
+- OpenWrt 24.10 SDK → `.ipk`（opkg）
+- OpenWrt 25.12 SDK → `.apk`（apk）
+- 每个目标生成 `wifirepeater` 和 `luci-app-wifirepeater` 两个包
+- Release 资产按目标前缀命名（如 `openwrt-24.10-ipk-...`、`openwrt-25.12-apk-...`），并附带 `SHA256SUMS`
+
+手动运行：Actions → **Build and release OpenWrt packages** → **Run workflow**，填写 `release_tag`（如 `v1.10.4`）即可创建/更新对应 Release；留空则只构建 artifact。发布新版本时推送 `v*` 标签也会自动执行。
+
 ## 使用
 
 1. 登录 LuCI：**网络 → WiFi 中继**。
