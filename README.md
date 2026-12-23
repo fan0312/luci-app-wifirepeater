@@ -3,7 +3,7 @@
 OpenWrt / LuCI 的 **WiFi 中继（NAT 路由模式）** 插件：选择一张无线网卡作为**上游 STA**，配置多个上游节点；当前节点离线时按优先级自动切换。
 - 包名：`wifirepeater`（后台）、`luci-app-wifirepeater`（LuCI 页面）
 - LuCI 菜单位置：**网络 → WiFi 中继**
-- 版本：1.9.2
+- 版本：1.10.4
 - 目标：OpenWrt 23.05+ / 24.10 Snapshot，使用 `netifd`、`wifi-scripts`（mac80211）和 `wpad/wpa_supplicant`
 - 授权：MIT
 
@@ -26,7 +26,8 @@ OpenWrt / LuCI 的 **WiFi 中继（NAT 路由模式）** 插件：选择一张�
 - 节点编辑窗口中“名称”后带“扫描”按钮：调用所选网卡扫描附近 WiFi，点击扫描结果可直接填入 SSID、加密方式和 BSSID
 - 上游节点列表固定显示“启用、优先级、名称、上游 SSID、切换、操作”，加密方式/密码/BSSID/隐藏 SSID 只在节点编辑窗口中设置；窗口较窄时保持列布局并允许表格横向滚动
 - 节点行带“切换”按钮，可手动指定当前上游节点（当前节点显示“当前”并禁用）；后台调用 `wifirepeater switch <节点>`，立即重配 STA 并触发切换
-- LuCI 状态区采用类似 OpenWrt 系统信息的简洁行式信息表：当前状态、当前上游、中继网卡、STA 接口、信号强度、连续失败、探活方式、上次探活、上次切换；不使用卡片
+- 可在页面下拉选择系统自带的 LED（读取 `/sys/class/leds`）作为连接指示灯：上游连接正常时点亮，断开/切换中/停用时熄灭
+- LuCI 状态区采用类似 OpenWrt 系统信息的简洁行式信息表：当前状态、当前上游（WiFi 名称后附信号强度）、中继网卡、连续失败、上次探活、上次切换；不使用卡片；上次探活显示“时:分:秒”，上次切换显示“月日 时:分:秒”
 - 后台状态 JSON、命令行手动切换/重试/清理
 
 ## 工作原理
@@ -184,6 +185,7 @@ logread -e wifirepeater
 - **仅 IPv4 上游**：`wifirepeater_wan` 是 DHCPv4；`gateway` 探活依赖 IPv4 默认路由。IPv6-only 上游应使用 `link` 或 `target`，或者等后续版本扩展 IPv6。
 - **AP/信道不归插件管**：插件不会创建、删除或修改 AP，也不会修改所选 radio 的 `channel`。同 radio 同时有 AP 和插件 STA 时，请自行在 OpenWrt 无线设置中处理信道；1.1.0 不再自动把信道改成 `auto`。
 - **2.4G/5G 混用**：启用时会把所选 radio 的 `scan_list` 设置为该 phy 支持的全部非禁用频率，让 STA 的 wpa_supplicant 能在 2.4G 和 5G 节点间切换；不会修改 radio 的 `band`、`channel` 或 AP。原 `scan_list` 会保存并在停用/`cleanup` 时恢复。扫描按钮在 radio 已连接时仍会先用 `iw` 跨频段扫描，再取 `iwinfo` 的合并结果。
+- **连接指示灯**：选择 LED 后，插件启用期间会接管该 LED（`trigger=none`）；只在状态为 `connected` 时点亮，其他状态熄灭。停用、`cleanup` 或更换 LED 时会恢复原来的触发器和亮度，并重新应用 OpenWrt 的 LED 配置。请避免选择已被系统用作关键告警的 LED。
 - **1.0.0 升级**：1.1.0 不再创建 `wireless.wifirepeater_ap`；首次应用或禁用时会自动删除这个旧版遗留接口，其它 AP 不受影响。
 - **不自动回切**：只做“离线才切换”。最高优先级节点恢复后不会自动离开当前稳定节点（避免抖动）；可以手动 `wifirepeater retry`。
 - **验证范围**：shell 逻辑已用 BusyBox ash + UCI/iw 模拟程序做自动化测试，LuCI JS 通过 Node 语法检查；已在 ZWRT 25.12 实机上直接安装、验证守护进程与 LuCI ACL，并通过 rpcd 实际调用 `iwinfo` 扫描了 `radio0` 和 `radio2`。尚未在完整 OpenWrt SDK 中编译打包，也尚未做真实的多 AP 切换实测。
@@ -199,7 +201,7 @@ sh tests/test_core.sh          # 配置解析、节点排序、冷却、候选�
 sh tests/test_apply.sh         # 验证 STA/网络/防火墙配置、AP 不被改动、网卡选择和清理
 sh tests/test_scan.sh          # 验证扫描接口的 ifname 解析、结果透传和错误返回
 node tests/check_status.js     # 解析并断言 status JSON（需先运行 test_core.sh）
-node --check files/www/luci-static/resources/view/wifirepeater/overview_v167.js
+node --check files/www/luci-static/resources/view/wifirepeater/overview_v172.js
 ```
 
 `tests/test_core.sh` 会输出状态 JSON 和断言结果；失败数以 `# pass=.. fail=..` 行/退出码为准。
@@ -216,7 +218,7 @@ files/
   usr/share/wifirepeater/common.sh
   usr/share/luci/menu.d/luci-app-wifirepeater.json
   usr/share/rpcd/acl.d/luci-app-wifirepeater.json
-  www/luci-static/resources/view/wifirepeater/overview_v167.js
+  www/luci-static/resources/view/wifirepeater/overview_v172.js
 tests/
   test_core.sh
   test_apply.sh
