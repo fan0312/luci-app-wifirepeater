@@ -5,7 +5,7 @@ const assert = require('assert');
 const st = JSON.parse(fs.readFileSync('tests/.tmp/status.json', 'utf8'));
 
 assert.strictEqual(st.ok, true);
-assert.strictEqual(st.version, '1.9.2');
+assert.strictEqual(st.version, '1.10.4');
 assert.strictEqual(st.running, true);
 assert.strictEqual(st.enabled, true);
 assert.strictEqual(st.state, 'connected');
